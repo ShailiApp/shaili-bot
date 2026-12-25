@@ -175,6 +175,7 @@ class ShailiBotService : AccessibilityService() {
                     "tap", "share" -> performTap(x, y)
                     "scroll" -> performScrollDown(screenW, screenH)
                     "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
+                else ->{}
                 }
             }
         } catch (e: Exception) {
