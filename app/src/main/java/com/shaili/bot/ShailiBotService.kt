@@ -1,6 +1,4 @@
-
-
- package com.shaili.bot
+package com.shaili.bot
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
@@ -39,6 +37,7 @@ class ShailiBotService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         Log.d("ShailiBot", "Accessibility Service Connected")
+        scope.launch { sendTelegramAlert("🟢 Shaili Bot Accessibility Connected!") }
         startPatrolLoop()
     }
 
@@ -65,13 +64,13 @@ class ShailiBotService : AccessibilityService() {
                     continue
                 }
 
-                // Step 1: Take screenshot natively (Android 11+ / API 30+)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     takeScreenshotAndDecide(aiKey)
+                } else {
+                    sendTelegramAlert("❌ Phone Android version too old (API ${Build.VERSION.SDK_INT}). Need Android 11+ (API 30).")
                 }
 
-                // Wait between actions so pages load cleanly and look human
-                delay(5500)
+                delay(6000)
             }
         }
     }
@@ -101,14 +100,18 @@ class ShailiBotService : AccessibilityService() {
                             scope.launch {
                                 askAiForNextAction(aiKey, base64Img, w, h)
                             }
+                        } else {
+                            scope.launch { sendTelegramAlert("❌ Screenshot bitmap was null") }
                         }
                     } catch (e: Exception) {
                         Log.e("ShailiBot", "Screenshot error: ${e.message}")
+                        scope.launch { sendTelegramAlert("❌ Screenshot error: ${e.message}") }
                     }
                 }
 
                 override fun onFailure(errorCode: Int) {
                     Log.e("ShailiBot", "takeScreenshot failed with code: $errorCode")
+                    scope.launch { sendTelegramAlert("❌ takeScreenshot failed code: $errorCode") }
                 }
             }
         )
@@ -148,7 +151,15 @@ class ShailiBotService : AccessibilityService() {
                 .build()
 
             client.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string() ?: return
+                val raw = resp.body?.string() ?: run {
+                    sendTelegramAlert("❌ Empty HTTP response (${resp.code})")
+                    return
+                }
+                if (!resp.isSuccessful) {
+                    sendTelegramAlert("❌ API Error ${resp.code}:${raw.take(250)}")
+                    return
+                }
+
                 val root = JSONObject(raw)
                 val text = root
                     .optJSONArray("candidates")
@@ -157,9 +168,11 @@ class ShailiBotService : AccessibilityService() {
                     ?.optJSONArray("parts")
                     ?.optJSONObject(0)
                     ?.optString("text", "")
-                    ?.trim() ?: return
+                    ?.trim() ?: run {
+                        sendTelegramAlert("❌ No text in Gemini response: ${raw.take(250)}")
+                        return
+                    }
 
-                // Strip markdown fences if model included them
                 val cleanJson = text
                     .removePrefix("```json")
                     .removePrefix("```")
@@ -170,8 +183,10 @@ class ShailiBotService : AccessibilityService() {
                 val action = decision.optString("action", "scroll")
                 val x = (decision.optDouble("x", 0.5) * screenW).toFloat()
                 val y = (decision.optDouble("y", 0.5) * screenH).toFloat()
+                val reason = decision.optString("reason")
 
-                Log.d("ShailiBot", "AI Action: $action ($x, $y) - ${decision.optString("reason")}")
+                Log.d("ShailiBot", "AI Action: $action ($x, $y) - $reason")
+                sendTelegramAlert("🤖 $action ($reason)")
 
                 when (action) {
                     "tap", "share" -> performTap(x, y)
@@ -182,6 +197,7 @@ class ShailiBotService : AccessibilityService() {
             }
         } catch (e: Exception) {
             Log.e("ShailiBot", "AI decision error: ${e.message}")
+            sendTelegramAlert("❌ Crash in AI step: ${e.message}")
         }
     }
 
@@ -205,6 +221,23 @@ class ShailiBotService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path, 0, 400))
             .build()
         dispatchGesture(gesture, null, null)
+    }
+
+    private fun sendTelegramAlert(message: String) {
+        try {
+            val prefs = getSharedPreferences("shaili_bot", MODE_PRIVATE)
+            val botToken = prefs.getString("bot_token", "") ?: ""
+            val chatId = prefs.getString("chat_id", "") ?: ""
+            if (botToken.isEmpty() || chatId.isEmpty()) return
+
+            val url = "[https://api.telegram.org/bot$botToken/sendMessage](https://api.telegram.org/bot$botToken/sendMessage)"
+            val body = JSONObject().apply {
+                put("chat_id", chatId)
+                put("text", message)
+            }.toString().toRequestBody("application/json".toMediaType())
+
+            client.newCall(Request.Builder().url(url).post(body).build()).execute().close()
+        } catch (_: Exception) {}
     }
 }
 
