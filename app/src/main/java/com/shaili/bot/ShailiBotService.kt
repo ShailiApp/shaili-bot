@@ -1,3 +1,5 @@
+
+
  package com.shaili.bot
 
 import android.accessibilityservice.AccessibilityService
@@ -139,7 +141,7 @@ class ShailiBotService : AccessibilityService() {
                 ))
             }
 
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$aiKey"
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$aiKey"
             val req = Request.Builder()
                 .url(url)
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
@@ -175,7 +177,7 @@ class ShailiBotService : AccessibilityService() {
                     "tap", "share" -> performTap(x, y)
                     "scroll" -> performScrollDown(screenW, screenH)
                     "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
-                else ->{}
+                    else -> {}
                 }
             }
         } catch (e: Exception) {
@@ -205,3 +207,4 @@ class ShailiBotService : AccessibilityService() {
         dispatchGesture(gesture, null, null)
     }
 }
+
